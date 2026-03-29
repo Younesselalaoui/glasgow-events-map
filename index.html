@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <!-- ═══ SEO META TAGS ═══ -->
+  <title>Glasgow Events Map – What's On This Weekend</title>
+  <meta name="description" content="Discover the best events happening in Glasgow this weekend. Interactive map of concerts, comedy, food, sport, nightlife and more.">
+  <meta name="keywords" content="Glasgow events, what's on Glasgow, Glasgow this weekend, Glasgow nightlife, Glasgow concerts, Glasgow map">
+  <meta name="author" content="GlasgowLive Map">
+  <link rel="canonical" href="https://glasgow-events-map.netlify.app/">
+
+  <!-- ═══ OPEN GRAPH (for social sharing / TikTok bio link) ═══ -->
+  <meta property="og:title"       content="Glasgow Events Map – What's On This Weekend">
+  <meta property="og:description" content="Interactive map of every event in Glasgow this weekend. Concerts, comedy, food, sport and more.">
+  <meta property="og:type"        content="website">
+  <meta property="og:url"         content="https://glasgow-events-map.netlify.app/">
+  <meta property="og:image"       content="https://glasgow-events-map.netlify.app/og-preview.png">
+  <meta name="twitter:card"       content="summary_large_image">
+
+  <!-- ═══ FAVICON (emoji fallback) ═══ -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗺️</text></svg>">
+
+  <!-- ═══ LEAFLET CSS ═══ -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- ═══ LEAFLET MARKERCLUSTER CSS ═══ -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+
+  <style>
+    /* ════════════════════════════════════════════════
+       DESIGN TOKENS
+    ════════════════════════════════════════════════ */
+    :root {
+      --bg:      #0a0a0a;
+      --s1:      #131313;
+      --s2:      #1c1c1c;
+      --s3:      #242424;
+      --accent:  #fe2c55;
+      --cyan:    #25f4ee;
+      --gold:    #f5c518;   /* featured/sponsored */
+      --green:   #4ade80;
+      --text:    #f0f0f0;
+      --muted:   #777;
+      --border:  #2c2c2c;
+      --radius:  12px;
+    }
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+    html,body { height:100%; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); overflow:hidden; }
+    a { color:inherit; text-decoration:none; }
+    button { font-family:inherit; cursor:pointer; }
+
+    /* ════════════════════════════════════════════════
+       LOADING SCREEN
+    ════════════════════════════════════════════════ */
+    #loading {
+      position:fixed; inset:0; background:var(--bg); z-index:9999;
+      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px;
+      transition:opacity .6s;
+    }
+    .ld-icon { width:76px; height:76px; border-radius:22px; background:linear-gradient(135deg,var(--accent),var(--cyan)); display:flex; align-items:center; justify-content:center; font-size:36px; animation:ldPulse 1.1s ease-in-out infinite; }
+    @keyframes ldPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+    .ld-title { font-size:22px; font-weight:800; letter-spacing:-.5px; }
+    .ld-sub   { font-size:13px; color:var(--muted); }
+    .ld-bar   { width:220px; height:3px; background:var(--s2); border-radius:3px; overflow:hidden; }
+    .ld-fill  { height:100%; background:linear-gradient(90deg,var(--accent),var(--cyan)); animation:ldFill 2.2s ease-out forwards; }
+    @keyframes ldFill{from{width:0}to{width:100%}}
+
+    /* ════════════════════════════════════════════════
+       LAYOUT
+    ════════════════════════════════════════════════ */
+    #app { display:flex; height:100vh; }
+    #sidebar { width:375px; min-width:375px; background:var(--s1); display:flex; flex-direction:column; border-right:1px solid var(--border); z-index:200; overflow:hidden; }
+    #map-wrap { flex:1; position:relative; }
+    #map { width:100%; height:100%; }
+
+    /* ════════════════════════════════════════════════
+       SIDEBAR – HEADER / BRAND
+    ════════════════════════════════════════════════ */
+    #s-header { padding:14px 14px 10px; border-bottom:1px solid var(--border); flex-shrink:0; }
+    .brand { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+    .brand-icon { width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg,var(--accent),var(--cyan)); display:flex; align-items:center; justify-content:center; font-size:19px; }
+    .brand-name { font-size:17px; font-weight:800; letter-spacing:-.4px; background:linear-gradient(90deg,var(--accent),var(--cyan)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+    .brand-date { font-size:10px; color:var(--muted); margin-top:1px; }
+
+    /* Search */
+    .search-wrap { position:relative; }
+    .search-wrap input { width:100%; padding:9px 12px 9px 34px; background:var(--s2); border:1px solid var(--border); border-radius:9px; color:var(--text); font-size:13px; outline:none; transition:border-color .2s; }
+    .search-wrap input::placeholder { color:var(--muted); }
+    .search-wrap input:focus { border-color:var(--cyan); }
+    .s-icon { position:absolute; left:11px; top:50%; transform:translateY(-50%); font-size:13px; pointer-events:none; }
+
+    /* ════════════════════════════════════════════════
+       SIDEBAR – FILTERS
+    ════════════════════════════════════════════════ */
+    #filters { padding:9px 12px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:6px; flex-shrink:0; }
+    .filter-row { display:flex; gap:5px; flex-wrap:wrap; }
+    .pill { padding:4px 11px; border-radius:20px; font-size:11px; font-weight:500; border:1px solid var(--border); background:var(--s2); color:var(--muted); cursor:pointer; transition:all .15s; white-space:nowrap; user-select:none; }
+    .pill:hover { border-color:var(--accent); color:var(--text); }
+    .pill.ar { background:var(--accent);  border-color:var(--accent);  color:#fff; }
+    .pill.ac { background:var(--cyan);    border-color:var(--cyan);    color:#000; font-weight:700; }
+
+    /* Quick-link pills — distinct style, not part of filter groups */
+    .ql-row { display:flex; gap:5px; flex-wrap:wrap; padding:0 0 2px; }
+    .ql-label { font-size:9px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.7px; margin-bottom:3px; }
+    .ql-pill {
+      padding:5px 11px; border-radius:20px; font-size:11px; font-weight:700;
+      border:1px solid transparent; cursor:pointer; transition:all .18s; white-space:nowrap;
+      user-select:none; display:flex; align-items:center; gap:4px;
+    }
+    .ql-pill-red   { background:rgba(254,44,85,.15); border-color:rgba(254,44,85,.35); color:#fe2c55; }
+    .ql-pill-red:hover   { background:rgba(254,44,85,.28); border-color:#fe2c55; }
+    .ql-pill-green { background:rgba(74,222,128,.15); border-color:rgba(74,222,128,.35); color:#4ade80; }
+    .ql-pill-green:hover { background:rgba(74,222,128,.28); border-color:#4ade80; }
+    .ql-pill-gold  { background:rgba(245,197,24,.15); border-color:rgba(245,197,24,.35); color:#f5c518; }
+    .ql-pill-gold:hover  { background:rgba(245,197,24,.28); border-color:#f5c518; }
+    .ql-pill-cyan  { background:rgba(37,244,238,.15); border-color:rgba(37,244,238,.35); color:#25f4ee; }
+    .ql-pill-cyan:hover  { background:rgba(37,244,238,.28); border-color:#25f4ee; }
+    .ql-pill.ql-active { box-shadow:0 0 0 2px currentColor; }
+
+    /* ════════════════════════════════════════════════
+       SIDEBAR – COUNT BAR
+    ════════════════════════════════════════════════ */
+    #count-bar { padding:6px 14px; font-size:11px; color:var(--muted); border-bottom:1px solid var(--border); flex-shrink:0; }
+    #count-bar b { color:var(--cyan); }
+
+    /* ════════════════════════════════════════════════
+       SIDEBAR – EVENT LIST
+    ════════════════════════════════════════════════ */
+    #event-list { flex:1; overflow-y:auto; padding:8px 8px 0; }
+    #event-list::-webkit-scrollbar { width:3px; }
+    #event-list::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+
+    /* ── SPONSORED CARD (revenue feature) ── */
+    .ev-card.sponsored { border-color:rgba(245,197,24,.35); background:rgba(245,197,24,.04); }
+    .ev-card.sponsored::before { background:var(--gold) !important; opacity:1 !important; }
+    .sponsor-tag { font-size:9px; font-weight:700; color:var(--gold); text-transform:uppercase; letter-spacing:.8px; }
+
+    /* ── Event Card ── */
+    .ev-card { background:var(--s2); border:1px solid var(--border); border-radius:var(--radius); padding:11px 12px; margin-bottom:7px; cursor:pointer; position:relative; overflow:hidden; transition:background .15s, border-color .15s, transform .15s; }
+    .ev-card::before { content:''; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--accent); opacity:0; transition:opacity .2s; }
+    .ev-card:hover { background:var(--s3); border-color:rgba(254,44,85,.3); transform:translateY(-1px); }
+    .ev-card:hover::before { opacity:1; }
+    .ev-card.active { background:rgba(254,44,85,.07); border-color:var(--accent); }
+    .ev-card.active::before { opacity:1; }
+
+    .ev-top   { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:5px; }
+    .ev-cat   { font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.6px; padding:2px 8px; border-radius:10px; }
+    .ev-price { font-size:11px; color:var(--muted); }
+    .ev-price.free { color:var(--green); font-weight:600; }
+    .ev-name  { font-size:13px; font-weight:600; line-height:1.35; margin-bottom:4px; }
+    .ev-venue { font-size:11px; color:var(--muted); margin-bottom:3px; }
+    .ev-meta  { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--cyan); }
+    .day-tag  { padding:1px 6px; background:rgba(255,255,255,.06); border-radius:4px; color:var(--muted); font-size:10px; }
+
+    /* Category colours */
+    .cat-music     { background:rgba(254,44,85,.18);   color:#fe2c55; }
+    .cat-comedy    { background:rgba(37,244,238,.18);  color:#25f4ee; }
+    .cat-arts      { background:rgba(255,165,0,.18);   color:#ffa500; }
+    .cat-food      { background:rgba(74,222,128,.18);  color:#4ade80; }
+    .cat-sport     { background:rgba(155,89,182,.18);  color:#a78bfa; }
+    .cat-nightlife { background:rgba(255,105,180,.18); color:#f472b6; }
+    .cat-family    { background:rgba(255,215,0,.18);   color:#fbbf24; }
+    .cat-film      { background:rgba(100,149,237,.18); color:#93c5fd; }
+
+    .empty { padding:30px 20px; text-align:center; color:var(--muted); font-size:13px; }
+
+    /* ════════════════════════════════════════════════
+       SIDEBAR – LOCAL PARTNERS (ad slot / revenue)
+    ════════════════════════════════════════════════ */
+    #local-partners {
+      flex-shrink:0; margin:0 8px 4px; border-radius:var(--radius);
+      border:1px solid var(--border); overflow:hidden;
+    }
+    .lp-header {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:8px 12px; background:var(--s2); border-bottom:1px solid var(--border);
+    }
+    .lp-title { font-size:10px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.8px; }
+    .lp-slots { padding:8px; display:flex; flex-direction:column; gap:6px; }
+    .lp-slot {
+      display:flex; align-items:center; gap:10px; padding:9px 10px;
+      background:var(--s2); border:1px solid var(--border); border-radius:9px;
+      cursor:pointer; transition:border-color .15s, background .15s; text-decoration:none;
+    }
+    .lp-slot:hover { border-color:rgba(37,244,238,.3); background:var(--s3); }
+    .lp-slot-icon { width:34px; height:34px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:16px; flex-shrink:0; }
+    .lp-slot-text .lp-name { font-size:12px; font-weight:600; color:var(--text); }
+    .lp-slot-text .lp-desc { font-size:10px; color:var(--muted); margin-top:1px; }
+    .lp-slot-badge { margin-left:auto; font-size:9px; color:var(--muted); background:rgba(255,255,255,.05); padding:2px 7px; border-radius:6px; white-space:nowrap; flex-shrink:0; }
+    .lp-cta {
+      display:block; text-align:center; padding:8px; font-size:11px; color:var(--muted);
+      border-top:1px solid var(--border); transition:color .15s; cursor:pointer;
+    }
+    .lp-cta:hover { color:var(--cyan); }
+    .lp-cta span { color:var(--cyan); }
+
+    /* ════════════════════════════════════════════════
+       SIDEBAR – NEWSLETTER SIGNUP (revenue feature)
+    ════════════════════════════════════════════════ */
+    #newsletter {
+      flex-shrink:0; margin:8px; border-radius:var(--radius);
+      background:linear-gradient(135deg,rgba(254,44,85,.12),rgba(37,244,238,.08));
+      border:1px solid rgba(254,44,85,.25); padding:14px;
+    }
+    .nl-title { font-size:13px; font-weight:700; margin-bottom:3px; }
+    .nl-sub   { font-size:11px; color:var(--muted); margin-bottom:10px; }
+    .nl-row   { display:flex; gap:6px; }
+    .nl-input { flex:1; padding:8px 10px; background:rgba(255,255,255,.06); border:1px solid var(--border); border-radius:8px; color:var(--text); font-size:12px; outline:none; }
+    .nl-input:focus { border-color:var(--cyan); }
+    .nl-btn   { padding:8px 14px; background:var(--accent); border:none; border-radius:8px; color:#fff; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; transition:opacity .2s; }
+    .nl-btn:hover { opacity:.85; }
+    .nl-success { font-size:12px; color:var(--green); margin-top:6px; display:none; }
+
+    /* ════════════════════════════════════════════════
+       SIDEBAR – PROMOTE YOUR EVENT CTA (revenue feature)
+    ════════════════════════════════════════════════ */
+    #promote-cta {
+      flex-shrink:0; margin:0 8px 8px; border-radius:var(--radius);
+      background:linear-gradient(135deg,rgba(245,197,24,.1),rgba(245,197,24,.04));
+      border:1px solid rgba(245,197,24,.3); padding:12px 14px;
+      display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer;
+      transition:border-color .2s;
+    }
+    #promote-cta:hover { border-color:var(--gold); }
+    .promo-text .pt1 { font-size:12px; font-weight:700; color:var(--gold); }
+    .promo-text .pt2 { font-size:10px; color:var(--muted); margin-top:1px; }
+    .promo-btn { padding:6px 12px; background:var(--gold); border:none; border-radius:7px; color:#000; font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap; }
+
+    /* ════════════════════════════════════════════════
+       MAP – STATS HUD
+    ════════════════════════════════════════════════ */
+    #stats-bar { position:absolute; top:16px; left:50%; transform:translateX(-50%); background:rgba(10,10,10,.82); backdrop-filter:blur(12px); border:1px solid var(--border); border-radius:40px; padding:8px 22px; display:flex; gap:22px; z-index:400; white-space:nowrap; }
+    .stat { display:flex; flex-direction:column; align-items:center; gap:1px; }
+    .sv { font-size:16px; font-weight:800; background:linear-gradient(90deg,var(--accent),var(--cyan)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+    .sl { font-size:9px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; }
+
+    /* ════════════════════════════════════════════════
+       MAP – FABs
+    ════════════════════════════════════════════════ */
+    #fabs { position:absolute; bottom:30px; right:16px; display:flex; flex-direction:column; gap:8px; z-index:400; }
+    .fab { width:46px; height:46px; border-radius:50%; border:none; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:19px; box-shadow:0 4px 14px rgba(0,0,0,.5); transition:transform .2s, box-shadow .2s; }
+    .fab:hover { transform:scale(1.1); box-shadow:0 6px 20px rgba(0,0,0,.6); }
+    .fab-loc  { background:var(--accent); color:#fff; }
+    .fab-rst  { background:var(--s2); color:var(--text); border:1px solid var(--border); }
+    .fab-share { background:var(--cyan); color:#000; }
+
+    /* ════════════════════════════════════════════════
+       LEAFLET POPUP – dark skin
+    ════════════════════════════════════════════════ */
+    .leaflet-popup-content-wrapper { background:#191919 !important; color:#fff !important; border:1px solid #2e2e2e !important; border-radius:16px !important; box-shadow:0 12px 40px rgba(0,0,0,.65) !important; padding:0 !important; }
+    .leaflet-popup-tip { background:#191919 !important; }
+    .leaflet-popup-content { margin:0 !important; width:auto !important; }
+    .leaflet-popup-close-button { color:#666 !important; top:10px !important; right:12px !important; font-size:18px !important; }
+
+    .pop-body   { padding:16px; min-width:255px; max-width:310px; }
+    .pop-cat    { font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.8px; margin-bottom:6px; }
+    .pop-name   { font-size:15px; font-weight:700; line-height:1.35; margin-bottom:10px; }
+    .pop-row    { display:flex; gap:8px; margin-bottom:5px; font-size:12px; color:#999; align-items:flex-start; }
+    .pop-row .pi { min-width:15px; }
+    .pop-price  { display:inline-block; margin-top:8px; padding:2px 10px; border-radius:10px; font-size:11px; font-weight:600; }
+    .pop-aff    { display:block; margin-top:12px; padding:12px; background:linear-gradient(135deg,var(--accent),#ff6b8a); border-radius:10px; text-align:center; color:#fff; font-size:13px; font-weight:800; transition:opacity .2s, transform .15s; letter-spacing:.2px; box-shadow:0 4px 18px rgba(254,44,85,.4); }
+    .pop-aff:hover { opacity:.92; transform:translateY(-1px); box-shadow:0 6px 24px rgba(254,44,85,.5); }
+    .pop-aff-note { font-size:9px; opacity:.7; display:block; margin-top:2px; font-weight:400; }
+    /* Popup action row — Share + Calendar below main CTA */
+    .pop-actions { display:flex; gap:6px; margin-top:8px; }
+    .pop-action-btn { flex:1; padding:8px 6px; background:var(--s2,#1c1c1c); border:1px solid #333; border-radius:8px; color:#aaa; font-size:11px; font-weight:600; cursor:pointer; text-align:center; transition:all .15s; font-family:inherit; }
+    .pop-action-btn:hover { border-color:var(--cyan,#25f4ee); color:#fff; background:#252525; }
+
+    /* ════════════════════════════════════════════════
+       CUSTOM PIN MARKER
+    ════════════════════════════════════════════════ */
+    .pin { width:36px; height:36px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); display:flex; align-items:center; justify-content:center; border:2px solid rgba(255,255,255,.2); box-shadow:0 4px 14px rgba(0,0,0,.5); animation:pinDrop .45s cubic-bezier(.175,.885,.32,1.275) forwards; }
+    .pin-icon { transform:rotate(45deg); font-size:15px; }
+    @keyframes pinDrop{ 0%{opacity:0;transform:rotate(-45deg) scale(0) translateY(-16px)} 100%{opacity:1;transform:rotate(-45deg) scale(1) translateY(0)} }
+    .pin-music     { background:linear-gradient(135deg,#fe2c55,#ff6b8a); }
+    .pin-comedy    { background:linear-gradient(135deg,#25f4ee,#01b2b0); }
+    .pin-arts      { background:linear-gradient(135deg,#ffa500,#e06500); }
+    .pin-food      { background:linear-gradient(135deg,#4ade80,#16a34a); }
+    .pin-sport     { background:linear-gradient(135deg,#a78bfa,#7c3aed); }
+    .pin-nightlife { background:linear-gradient(135deg,#f472b6,#be185d); }
+    .pin-family    { background:linear-gradient(135deg,#fbbf24,#d97706); }
+    .pin-film      { background:linear-gradient(135deg,#93c5fd,#3b82f6); }
+    .pin-featured  { background:linear-gradient(135deg,#f5c518,#ff8c00); border-color:rgba(245,197,24,.5); }
+
+    /* ════════════════════════════════════════════════
+       MODALS (Promote + Share)
+    ════════════════════════════════════════════════ */
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.75); backdrop-filter:blur(4px); z-index:5000; display:none; align-items:center; justify-content:center; padding:20px; }
+    .modal-overlay.open { display:flex; }
+    .modal { background:var(--s1); border:1px solid var(--border); border-radius:18px; padding:24px; width:100%; max-width:420px; box-shadow:0 20px 60px rgba(0,0,0,.7); animation:modalIn .25s ease; }
+    @keyframes modalIn{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
+    .modal-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }
+    .modal-title { font-size:17px; font-weight:800; }
+    .modal-close { background:none; border:none; color:var(--muted); font-size:22px; cursor:pointer; line-height:1; }
+    .modal-close:hover { color:var(--text); }
+    .form-group { margin-bottom:12px; }
+    .form-group label { display:block; font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin-bottom:5px; }
+    .form-group input, .form-group select, .form-group textarea { width:100%; padding:9px 12px; background:var(--s2); border:1px solid var(--border); border-radius:8px; color:var(--text); font-size:13px; outline:none; font-family:inherit; }
+    .form-group input:focus, .form-group select:focus, .form-group textarea:focus { border-color:var(--cyan); }
+    .form-group textarea { resize:vertical; min-height:70px; }
+    .form-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .form-submit { width:100%; padding:12px; background:linear-gradient(135deg,var(--gold),#e0960a); border:none; border-radius:10px; color:#000; font-size:14px; font-weight:800; cursor:pointer; margin-top:6px; transition:opacity .2s; }
+    .form-submit:hover { opacity:.88; }
+    .form-note { font-size:10px; color:var(--muted); text-align:center; margin-top:8px; }
+
+    /* Share modal */
+    .share-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:4px; }
+    .share-btn { padding:12px; background:var(--s2); border:1px solid var(--border); border-radius:10px; color:var(--text); font-size:13px; cursor:pointer; text-align:center; transition:all .15s; }
+    .share-btn:hover { border-color:var(--cyan); background:var(--s3); }
+    .share-url-row { display:flex; gap:8px; margin-top:14px; }
+    .share-url-input { flex:1; padding:8px 10px; background:var(--s2); border:1px solid var(--border); border-radius:8px; color:var(--muted); font-size:11px; outline:none; }
+    .share-copy-btn { padding:8px 14px; background:var(--cyan); border:none; border-radius:8px; color:#000; font-size:12px; font-weight:700; cursor:pointer; }
+
+    /* ════════════════════════════════════════════════
+       TIKTOK WELCOME BANNER
+       Shown when ?utm_source=tiktok is in the URL
+    ════════════════════════════════════════════════ */
+    #tiktok-banner {
+      display:none; flex-shrink:0;
+      margin:8px 8px 0; border-radius:var(--radius);
+      background:linear-gradient(135deg,#010101,#1a1a1a);
+      border:1px solid rgba(254,44,85,.5);
+      padding:12px 14px; position:relative; overflow:hidden;
+    }
+    #tiktok-banner::before {
+      content:''; position:absolute; top:0; left:0; right:0; height:2px;
+      background:linear-gradient(90deg,#fe2c55,#25f4ee,#fe2c55);
+      background-size:200% 100%; animation:ttSlide 2s linear infinite;
+    }
+    @keyframes ttSlide { 0%{background-position:0 0} 100%{background-position:200% 0} }
+    .tt-row { display:flex; align-items:center; gap:8px; }
+    .tt-icon { font-size:22px; }
+    .tt-msg  { font-size:12px; font-weight:700; color:var(--text); }
+    .tt-sub  { font-size:10px; color:var(--muted); margin-top:1px; }
+    .tt-close { position:absolute; top:8px; right:10px; background:none; border:none; color:var(--muted); font-size:16px; cursor:pointer; }
+
+    /* ════════════════════════════════════════════════
+       HOT PICKS — top 3 events strip
+    ════════════════════════════════════════════════ */
+    #hot-picks { flex-shrink:0; margin:0 8px 4px; }
+    .hp-label { font-size:10px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.7px; margin-bottom:6px; display:flex; align-items:center; gap:5px; }
+    .hp-label span { color:var(--accent); animation:flame .8s ease-in-out infinite alternate; }
+    @keyframes flame { from{transform:scale(1)} to{transform:scale(1.2)} }
+    .hp-cards { display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; }
+    .hp-cards::-webkit-scrollbar { height:2px; }
+    .hp-cards::-webkit-scrollbar-thumb { background:var(--border); }
+    .hp-card {
+      flex-shrink:0; width:140px; background:var(--s2); border:1px solid var(--border);
+      border-radius:10px; padding:10px; cursor:pointer;
+      transition:border-color .15s, transform .15s;
+    }
+    .hp-card:hover { border-color:var(--accent); transform:translateY(-2px); }
+    .hp-card.featured-card { border-color:rgba(245,197,24,.4); }
+    .hp-cat-dot { width:6px; height:6px; border-radius:50%; display:inline-block; margin-right:5px; }
+    .hp-name { font-size:11px; font-weight:700; line-height:1.3; margin:5px 0 4px; }
+    .hp-meta { font-size:10px; color:var(--muted); }
+    .hp-price { font-size:10px; font-weight:700; margin-top:4px; }
+
+    /* ════════════════════════════════════════════════
+       TRENDING BADGE on event cards
+    ════════════════════════════════════════════════ */
+    .trending-badge {
+      display:inline-flex; align-items:center; gap:3px;
+      font-size:9px; font-weight:700; color:#fe2c55;
+      background:rgba(254,44,85,.12); border:1px solid rgba(254,44,85,.25);
+      padding:1px 7px; border-radius:8px; text-transform:uppercase; letter-spacing:.5px;
+    }
+
+    /* ════════════════════════════════════════════════
+       MOBILE STICKY "BROWSE EVENTS" CTA
+       Visible only on mobile, above the bottom sheet
+    ════════════════════════════════════════════════ */
+    #mobile-cta {
+      display:none; position:fixed; bottom:80px; left:50%;
+      transform:translateX(-50%); z-index:700;
+    }
+    .mcta-btn {
+      padding:12px 28px; background:linear-gradient(135deg,var(--accent),#ff6b8a);
+      border:none; border-radius:30px; color:#fff; font-size:14px; font-weight:800;
+      cursor:pointer; box-shadow:0 6px 24px rgba(254,44,85,.5);
+      animation:mctaPulse 2.5s ease-in-out infinite;
+      white-space:nowrap; font-family:inherit;
+    }
+    @keyframes mctaPulse { 0%,100%{box-shadow:0 6px 24px rgba(254,44,85,.5)} 50%{box-shadow:0 8px 32px rgba(254,44,85,.75)} }
+
+    /* ════════════════════════════════════════════════
+       MOBILE BOTTOM SHEET
+    ════════════════════════════════════════════════ */
+    #bottom-sheet { display:none; position:fixed; bottom:0; left:0; right:0; background:var(--s1); border-radius:20px 20px 0 0; z-index:800; max-height:72vh; transform:translateY(calc(100% - 72px)); transition:transform .35s cubic-bezier(.4,0,.2,1); box-shadow:0 -4px 30px rgba(0,0,0,.6); }
+    #bottom-sheet.open { transform:translateY(0); }
+    .sh-handle { display:flex; flex-direction:column; align-items:center; padding:10px; cursor:pointer; border-bottom:1px solid var(--border); }
+    .sh-bar { width:38px; height:4px; background:var(--border); border-radius:2px; margin-bottom:6px; }
+    .sh-title { font-size:13px; font-weight:600; }
+    .sh-body { overflow-y:auto; max-height:calc(72vh - 72px); padding:8px 10px 24px; }
+
+    /* ════════════════════════════════════════════════
+       TOAST
+    ════════════════════════════════════════════════ */
+    #toast { position:fixed; bottom:90px; left:50%; pointer-events:none; transform:translateX(-50%) translateY(12px); opacity:0; background:var(--s3); border:1px solid var(--border); border-radius:10px; padding:9px 18px; font-size:13px; z-index:9000; transition:all .3s; white-space:nowrap; }
+    #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+    /* ════════════════════════════════════════════════
+       RESPONSIVE
+    ════════════════════════════════════════════════ */
+    @media(max-width:768px){
+      #sidebar       { display:none; }
+      #bottom-sheet  { display:block; }
+      #stats-bar     { top:auto; bottom:82px; left:16px; transform:none; padding:6px 14px; gap:16px; }
+      #fabs          { bottom:86px; }
+      #mobile-cta    { display:block; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ════════ LOADING ════════ -->
+<div id="loading">
+  <div class="ld-icon">🗺️</div>
+  <div class="ld-title">GlasgowLive Map</div>
+  <div class="ld-sub">Loading weekend events…</div>
+  <div class="ld-bar"><div class="ld-fill"></div></div>
+</div>
+
+<!-- ════════ TOAST ════════ -->
+<div id="toast"></div>
+
+<!-- ════════ PROMOTE MODAL ════════ -->
+<div class="modal-overlay" id="promote-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">⭐ Promote Your Event</div>
+      <button class="modal-close" onclick="closeModal('promote-modal')">×</button>
+    </div>
+    <div class="form-group">
+      <label>Event Name</label>
+      <input type="text" placeholder="e.g. Friday Night Comedy at The Stand">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Venue</label>
+        <input type="text" placeholder="Venue name">
+      </div>
+      <div class="form-group">
+        <label>Category</label>
+        <select>
+          <option>Music</option><option>Comedy</option><option>Arts</option>
+          <option>Food</option><option>Sport</option><option>Nightlife</option>
+          <option>Family</option><option>Film</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Date</label>
+        <input type="date">
+      </div>
+      <div class="form-group">
+        <label>Time</label>
+        <input type="time">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Ticket Price</label>
+        <input type="text" placeholder="e.g. £12.00 or Free">
+      </div>
+      <div class="form-group">
+        <label>Ticket / Event URL</label>
+        <input type="url" placeholder="https://...">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Contact Email</label>
+      <input type="email" placeholder="your@email.com">
+    </div>
+    <div class="form-group">
+      <label>Listing Type</label>
+      <select id="listing-type" onchange="updatePrice()">
+        <option value="standard">Standard Listing — £5</option>
+        <option value="featured">⭐ Featured (top of list + gold pin) — £15</option>
+        <option value="sponsored">🏆 Sponsored Week (homepage banner) — £49</option>
+      </select>
+    </div>
+    <button class="form-submit" onclick="handlePromoteSubmit()">🎫 Submit & Pay — <span id="listing-price">£5</span></button>
+    <p class="form-note">Payments handled securely via Stripe. Your event goes live within 2 hours.</p>
+  </div>
+</div>
+
+<!-- ════════ SHARE MODAL ════════ -->
+<div class="modal-overlay" id="share-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">📤 Share Glasgow Events Map</div>
+      <button class="modal-close" onclick="closeModal('share-modal')">×</button>
+    </div>
+    <div class="share-grid">
+      <button class="share-btn" onclick="shareToX()">𝕏 Share on X</button>
+      <button class="share-btn" onclick="shareToWhatsApp()">💬 WhatsApp</button>
+      <button class="share-btn" onclick="shareToFacebook()">📘 Facebook</button>
+      <button class="share-btn" onclick="shareTikTok()">🎵 TikTok Bio</button>
+    </div>
+    <div class="share-url-row">
+      <input class="share-url-input" id="share-url-input" value="https://glasgow-events-map.netlify.app/" readonly>
+      <button class="share-copy-btn" onclick="copyShareUrl()">Copy</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════ APP ════════ -->
+<div id="app">
+
+  <!-- ── SIDEBAR ── -->
+  <div id="sidebar">
+
+    <!-- Header -->
+    <div id="s-header">
+      <div class="brand">
+        <div class="brand-icon">🎉</div>
+        <div>
+          <div class="brand-name">GlasgowLive Map</div>
+          <div class="brand-date">This Weekend · Sat 28 – Sun 29 Mar 2026</div>
+        </div>
+      </div>
+      <div class="search-wrap">
+        <span class="s-icon">🔍</span>
+        <input type="text" id="search-input" placeholder="Search events, venues, categories…" autocomplete="off">
+      </div>
+    </div>
+
+    <!-- TikTok Welcome Banner (shown via JS when ?utm_source=tiktok) -->
+    <div id="tiktok-banner">
+      <button class="tt-close" onclick="document.getElementById('tiktok-banner').style.display='none'">×</button>
+      <div class="tt-row">
+        <span class="tt-icon">🎵</span>
+        <div>
+          <div class="tt-msg">Welcome from TikTok! 👋</div>
+          <div class="tt-sub">You're on Glasgow's #1 events map — tap any pin to book</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 🔥 Hot Picks strip -->
+    <div id="hot-picks">
+      <div class="hp-label"><span>🔥</span> Hot This Weekend</div>
+      <div class="hp-cards" id="hp-cards"></div>
+    </div>
+
+    <!-- Filters -->
+    <div id="filters">
+      <div class="filter-row" id="day-pills">
+        <button class="pill ar" data-t="day" data-v="all">All Days</button>
+        <button class="pill"    data-t="day" data-v="Saturday">🟣 Saturday</button>
+        <button class="pill"    data-t="day" data-v="Sunday">🔵 Sunday</button>
+      </div>
+      <div class="filter-row" id="cat-pills">
+        <button class="pill ac" data-t="cat" data-v="all">All</button>
+        <button class="pill" data-t="cat" data-v="Music">🎵 Music</button>
+        <button class="pill" data-t="cat" data-v="Comedy">😂 Comedy</button>
+        <button class="pill" data-t="cat" data-v="Arts">🎨 Arts</button>
+        <button class="pill" data-t="cat" data-v="Food">🍺 Food</button>
+        <button class="pill" data-t="cat" data-v="Sport">⚽ Sport</button>
+        <button class="pill" data-t="cat" data-v="Nightlife">🎧 Night</button>
+        <button class="pill" data-t="cat" data-v="Family">👨‍👩‍👧 Family</button>
+        <button class="pill" data-t="cat" data-v="Film">🎬 Film</button>
+      </div>
+      <div class="filter-row" id="price-pills">
+        <button class="pill ar" data-t="price" data-v="all">Any Price</button>
+        <button class="pill"    data-t="price" data-v="free">🆓 Free</button>
+        <button class="pill"    data-t="price" data-v="paid">🎫 Ticketed</button>
+      </div>
+
+      <!-- Quick Links — one-tap shortcuts for high-traffic searches -->
+      <div style="border-top:1px solid var(--border);margin:4px -12px 0;padding:7px 12px 0">
+        <div class="ql-label">⚡ Quick Links</div>
+        <div class="ql-row">
+          <button class="ql-pill ql-pill-red"   id="ql-oldfirm"  onclick="quickLink('oldfirm')">🏟️ Old Firm Match Day</button>
+          <button class="ql-pill ql-pill-green"  id="ql-free"     onclick="quickLink('free')">🆓 Free This Weekend</button>
+          <button class="ql-pill ql-pill-cyan"   id="ql-nightlife" onclick="quickLink('nightlife')">🎧 Night Out</button>
+          <button class="ql-pill ql-pill-gold"   id="ql-featured" onclick="quickLink('featured')">⭐ Featured Only</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Count -->
+    <div id="count-bar">Showing <b id="count-num">0</b> events this weekend</div>
+
+    <!-- Event list -->
+    <div id="event-list"></div>
+
+    <!-- Local Partners — ad slots (revenue feature 3) -->
+    <div id="local-partners">
+      <div class="lp-header">
+        <span class="lp-title">🤝 Local Partners</span>
+      </div>
+      <div class="lp-slots">
+
+        <!-- Ad slot 1 — Taxi / Transport -->
+        <a class="lp-slot" href="#" onclick="return false" title="Your taxi ad here">
+          <div class="lp-slot-icon" style="background:rgba(254,44,85,.12)">🚖</div>
+          <div class="lp-slot-text">
+            <div class="lp-name">Glasgow Taxis</div>
+            <div class="lp-desc">Safe rides to every venue · Book now</div>
+          </div>
+          <span class="lp-slot-badge">Ad</span>
+        </a>
+
+        <!-- Ad slot 2 — Bar / Restaurant -->
+        <a class="lp-slot" href="#" onclick="return false" title="Your restaurant ad here">
+          <div class="lp-slot-icon" style="background:rgba(74,222,128,.12)">🍻</div>
+          <div class="lp-slot-text">
+            <div class="lp-name">Pre-show Dining</div>
+            <div class="lp-desc">Best bars & restaurants near venues</div>
+          </div>
+          <span class="lp-slot-badge">Ad</span>
+        </a>
+
+        <!-- Ad slot 3 — Parking -->
+        <a class="lp-slot" href="#" onclick="return false" title="Your parking ad here">
+          <div class="lp-slot-icon" style="background:rgba(37,244,238,.12)">🅿️</div>
+          <div class="lp-slot-text">
+            <div class="lp-name">City Centre Parking</div>
+            <div class="lp-desc">Pre-book near your venue · Save 40%</div>
+          </div>
+          <span class="lp-slot-badge">Ad</span>
+        </a>
+
+      </div>
+      <!-- Advertise here CTA → mailto -->
+      <a class="lp-cta" href="mailto:hello@glasgow-events-map.netlify.app?subject=Advertise%20on%20Glasgow%20Events%20Map&body=Hi%2C%20I%27d%20like%20to%20advertise%20my%20Glasgow%20business%20on%20your%20map.%20Please%20send%20me%20pricing%20details.">
+        Your business here? <span>Get in touch →</span>
+      </a>
+    </div>
+
+    <!-- Newsletter signup — monetisation feature 1 -->
+    <div id="newsletter">
+      <div class="nl-title">📬 Get the Weekly Roundup</div>
+      <div class="nl-sub">Every Friday · Best events in Glasgow · No spam</div>
+      <div class="nl-row">
+        <input class="nl-input" id="nl-email" type="email" placeholder="your@email.com">
+        <button class="nl-btn" onclick="subscribeNewsletter()">Subscribe</button>
+      </div>
+      <div class="nl-success" id="nl-success">✅ You're on the list! Check your inbox.</div>
+    </div>
+
+    <!-- Promote CTA — monetisation feature 2 -->
+    <div id="promote-cta" onclick="openModal('promote-modal')">
+      <div class="promo-text">
+        <div class="pt1">⭐ Promote Your Event</div>
+        <div class="pt2">Get featured on the map · From £5</div>
+      </div>
+      <button class="promo-btn">List Now →</button>
+    </div>
+  </div>
+
+  <!-- ── MAP ── -->
+  <div id="map-wrap">
+    <div id="map"></div>
+
+    <!-- Stats HUD -->
+    <div id="stats-bar">
+      <div class="stat"><span class="sv" id="s-ev">20</span><span class="sl">Events</span></div>
+      <div class="stat"><span class="sv" id="s-vn">16</span><span class="sl">Venues</span></div>
+      <div class="stat"><span class="sv" id="s-fr">6</span><span class="sl">Free</span></div>
+      <div class="stat"><span class="sv">2</span><span class="sl">Days</span></div>
+    </div>
+
+    <!-- FABs -->
+    <div id="fabs">
+      <button class="fab fab-loc"   onclick="locateUser()"         title="My Location">📍</button>
+      <button class="fab fab-share" onclick="openModal('share-modal')" title="Share">📤</button>
+      <button class="fab fab-rst"   onclick="resetView()"          title="Reset Map">🏴󠁧󠁢󠁳󠁣󠁴󠁿</button>
+    </div>
+  </div>
+</div>
+
+<!-- Mobile sticky CTA (hidden on desktop) -->
+<div id="mobile-cta">
+  <button class="mcta-btn" onclick="toggleSheet()">🎫 See All Events This Weekend</button>
+</div>
+
+<!-- ════════ MOBILE BOTTOM SHEET ════════ -->
+<div id="bottom-sheet">
+  <div class="sh-handle" onclick="toggleSheet()">
+    <div class="sh-bar"></div>
+    <div class="sh-title">🎉 Events This Weekend · tap to expand</div>
+  </div>
+  <div class="sh-body" id="sh-body">
+    <!-- Promote CTA inside mobile sheet -->
+    <div style="margin:4px 0 8px;padding:10px 12px;background:rgba(245,197,24,.08);border:1px solid rgba(245,197,24,.25);border-radius:10px;display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="openModal('promote-modal')">
+      <span style="font-size:12px;color:#f5c518;font-weight:700">⭐ Promote Your Event</span>
+      <span style="font-size:11px;color:#777">From £5 →</span>
+    </div>
+  </div>
+</div>
+
+
+<!-- ════════════════════════════════════════════════
+     SCRIPTS
+════════════════════════════════════════════════ -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════
+   ★  YOUR CONFIG — ONLY THESE 2 LINES NEED CHANGING  ★
+   ───────────────────────────────────────────────────────────────────
+   STEP 1: Sign up at https://www.skiddle.com/affiliates/join.php
+           Then paste your affiliate ID below (e.g. "12345")
+   STEP 2: Create a Stripe payment link at https://dashboard.stripe.com/payment-links
+           Then paste the URL below (e.g. "https://buy.stripe.com/abc123")
+═══════════════════════════════════════════════════════════════════ */
+const SKIDDLE_AFF_ID      = '15638';                 // ✅ Skiddle affiliate tag
+const STRIPE_PAYMENT_LINK = 'YOUR_STRIPE_LINK';     // ← paste Stripe link here
+
+/* ─────────────────────────────────────────────────────────────────
+   EVENT DATA
+   Structure mirrors what a live scraper of whatsonglasgow.co.uk
+   would return. "featured" flag = paid listing (gold pin + top card).
+   "affiliateUrl" is built automatically from SKIDDLE_AFF_ID above.
+─────────────────────────────────────────────────────────────────── */
+const EVENTS = [
+  /* ── FEATURED / SPONSORED (paid listings) ── */
+  {
+    id:1, isFeatured:true,
+    name:"The Fratellis – Spring Tour 2026",
+    venue:"Barrowland Ballroom", address:"244 Gallowgate, Glasgow G4 0TT",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"19:00",
+    category:"Music", price:"£28.50",
+    lat:55.8551, lng:-4.2365,
+    url:"https://www.whatsonglasgow.co.uk/events/the-fratellis-spring-tour-2026/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=fratellis+glasgow"
+  },
+  {
+    id:2, isFeatured:true,
+    name:"Kevin Bridges: The Overdue Tour",
+    venue:"OVO Hydro", address:"Exhibition Way, Glasgow G3 8YW",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"20:00",
+    category:"Comedy", price:"£35.00",
+    lat:55.8605, lng:-4.2882,
+    url:"https://www.whatsonglasgow.co.uk/events/kevin-bridges-overdue-tour/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=kevin+bridges+glasgow"
+  },
+  /* ── STANDARD LISTINGS ── */
+  {
+    id:3,
+    name:"Glasgow Food & Drink Festival",
+    venue:"George Square", address:"George Square, Glasgow G2 1DU",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"11:00 – 22:00",
+    category:"Food", price:"Free Entry",
+    lat:55.8609, lng:-4.2510,
+    url:"https://www.whatsonglasgow.co.uk/events/glasgow-food-drink-festival/",
+    affiliateUrl:"https://www.whatsonglasgow.co.uk/events/glasgow-food-drink-festival/"
+  },
+  {
+    id:4,
+    name:"Techno Utopia: Ben Klock b2b Regal",
+    venue:"SWG3", address:"100 Eastvale Place, Glasgow G3 8QG",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"23:00 – 06:00",
+    category:"Nightlife", price:"£18.00",
+    lat:55.8699, lng:-4.3041,
+    url:"https://www.whatsonglasgow.co.uk/events/techno-utopia-swg3/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=swg3+glasgow"
+  },
+  {
+    id:5,
+    name:"Celtic vs Rangers – Old Firm Derby",
+    venue:"Celtic Park", address:"Celtic Park, Glasgow G40 3RE",
+    date:"Sunday, 29 March 2026", day:"Sunday", time:"12:30",
+    category:"Sport", price:"£45.00",
+    lat:55.8497, lng:-4.2052,
+    url:"https://www.whatsonglasgow.co.uk/events/celtic-rangers-old-firm-march-2026/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=old+firm+glasgow"
+  },
+  {
+    id:6,
+    name:"King Tut's Saturday Night Special",
+    venue:"King Tut's Wah Wah Hut", address:"272A St Vincent St, Glasgow G2 5RL",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"19:30",
+    category:"Music", price:"£12.00",
+    lat:55.8621, lng:-4.2687,
+    url:"https://www.whatsonglasgow.co.uk/events/king-tuts-saturday-night/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=king+tuts+glasgow"
+  },
+  {
+    id:7,
+    name:"Kelvingrove Late: Art After Dark",
+    venue:"Kelvingrove Art Gallery", address:"Argyle Street, Glasgow G3 8AG",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"18:00 – 22:00",
+    category:"Arts", price:"£15.00",
+    lat:55.8685, lng:-4.2882,
+    url:"https://www.whatsonglasgow.co.uk/events/kelvingrove-late-art-after-dark/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=kelvingrove+late"
+  },
+  {
+    id:8,
+    name:"Oran Mór Sunday Session",
+    venue:"Oran Mór", address:"730 Great Western Rd, Glasgow G12 8QX",
+    date:"Sunday, 29 March 2026", day:"Sunday", time:"14:00 – 20:00",
+    category:"Music", price:"Free Entry",
+    lat:55.8762, lng:-4.2966,
+    url:"https://www.whatsonglasgow.co.uk/events/oran-mor-sunday-session/",
+    affiliateUrl:"https://www.whatsonglasgow.co.uk/events/oran-mor-sunday-session/"
+  },
+  {
+    id:9,
+    name:"Riverside Museum: Family Sunday",
+    venue:"Riverside Museum", address:"100 Pointhouse Place, Glasgow G3 8RS",
+    date:"Sunday, 29 March 2026", day:"Sunday", time:"10:00 – 17:00",
+    category:"Family", price:"Free Entry",
+    lat:55.8671, lng:-4.3071,
+    url:"https://www.whatsonglasgow.co.uk/events/riverside-museum-family-sunday/",
+    affiliateUrl:"https://www.whatsonglasgow.co.uk/events/riverside-museum-family-sunday/"
+  },
+  {
+    id:10,
+    name:"Sub Club Sundays: Harri & Domenic",
+    venue:"Sub Club", address:"22 Jamaica Street, Glasgow G1 4QD",
+    date:"Sunday, 29 March 2026", day:"Sunday", time:"22:00 – 03:00",
+    category:"Nightlife", price:"£14.00",
+    lat:55.8571, lng:-4.2521,
+    url:"https://www.whatsonglasgow.co.uk/events/sub-club-sundays/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=sub+club+glasgow"
+  },
+  {
+    id:11,
+    name:"The Stand: Saturday Showtime",
+    venue:"The Stand Comedy Club", address:"333 Woodlands Rd, Glasgow G3 6NG",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"20:30",
+    category:"Comedy", price:"£14.00",
+    lat:55.8698, lng:-4.2791,
+    url:"https://www.whatsonglasgow.co.uk/events/the-stand-saturday-showtime/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=the+stand+glasgow"
+  },
+  {
+    id:12,
+    name:"Drygate Weekend Market",
+    venue:"Drygate Brewery", address:"85 Drygate, Glasgow G4 0UT",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"12:00 – 19:00",
+    category:"Food", price:"Free Entry",
+    lat:55.8594, lng:-4.2361,
+    url:"https://www.whatsonglasgow.co.uk/events/drygate-weekend-market/",
+    affiliateUrl:"https://www.whatsonglasgow.co.uk/events/drygate-weekend-market/"
+  },
+  {
+    id:13,
+    name:"GFT: Kubrick 35mm Double Bill",
+    venue:"Glasgow Film Theatre", address:"12 Rose Street, Glasgow G3 6RB",
+    date:"Sunday, 29 March 2026", day:"Sunday", time:"15:00 & 19:00",
+    category:"Film", price:"£9.50",
+    lat:55.8621, lng:-4.2627,
+    url:"https://www.whatsonglasgow.co.uk/events/gft-kubrick-double-bill/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=glasgow+film+theatre"
+  },
+  {
+    id:14,
+    name:"Mono Flea Market",
+    venue:"Mono Glasgow", address:"12 Kings Court, Glasgow G1 5RB",
+    date:"Sunday, 29 March 2026", day:"Sunday", time:"11:00 – 16:00",
+    category:"Arts", price:"Free Entry",
+    lat:55.8556, lng:-4.2386,
+    url:"https://www.whatsonglasgow.co.uk/events/mono-flea-market/",
+    affiliateUrl:"https://www.whatsonglasgow.co.uk/events/mono-flea-market/"
+  },
+  {
+    id:15,
+    name:"Headspace: SOPHIE Tribute Night",
+    venue:"The Art School", address:"167 Renfrew Street, Glasgow G3 6RQ",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"21:00 – 03:00",
+    category:"Nightlife", price:"£10.00",
+    lat:55.8649, lng:-4.2689,
+    url:"https://www.whatsonglasgow.co.uk/events/headspace-sophie-tribute/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=art+school+glasgow"
+  },
+  {
+    id:16,
+    name:"Glasgow City FC – Women's Premiership",
+    venue:"Broadwood Stadium", address:"Drumpellier Ave, Cumbernauld G68 9NE",
+    date:"Sunday, 29 March 2026", day:"Sunday", time:"14:00",
+    category:"Sport", price:"£8.00",
+    lat:55.9438, lng:-4.0230,
+    url:"https://www.whatsonglasgow.co.uk/events/glasgow-city-fc-womens-march/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=glasgow+city+fc"
+  },
+  {
+    id:17,
+    name:"The Cathouse Rock Club",
+    venue:"The Cathouse", address:"15 Union Street, Glasgow G1 3RB",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"22:00 – 03:00",
+    category:"Music", price:"£6.00",
+    lat:55.8588, lng:-4.2558,
+    url:"https://www.whatsonglasgow.co.uk/events/cathouse-rock-club-saturday/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=cathouse+glasgow"
+  },
+  {
+    id:18,
+    name:"GoMA Free Guided Tours",
+    venue:"Gallery of Modern Art", address:"Royal Exchange Square, Glasgow G1 3AH",
+    date:"Sunday, 29 March 2026", day:"Sunday", time:"13:00 & 15:00",
+    category:"Arts", price:"Free Entry",
+    lat:55.8605, lng:-4.2505,
+    url:"https://www.whatsonglasgow.co.uk/events/goma-free-tours/",
+    affiliateUrl:"https://www.whatsonglasgow.co.uk/events/goma-free-tours/"
+  },
+  {
+    id:19,
+    name:"Nice 'N' Sleazy Saturday",
+    venue:"Nice 'N' Sleazy", address:"421 Sauchiehall Street, Glasgow G2 3LG",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"23:00 – 03:00",
+    category:"Nightlife", price:"£5.00",
+    lat:55.8656, lng:-4.2755,
+    url:"https://www.whatsonglasgow.co.uk/events/nice-n-sleazy-saturday/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=nice+n+sleazy+glasgow"
+  },
+  {
+    id:20,
+    name:"Glasgow Science Centre: Planetarium",
+    venue:"Glasgow Science Centre", address:"50 Pacific Quay, Glasgow G51 1EA",
+    date:"Saturday, 28 March 2026", day:"Saturday", time:"11:00 – 17:00",
+    category:"Family", price:"£11.50",
+    lat:55.8585, lng:-4.2975,
+    url:"https://www.whatsonglasgow.co.uk/events/science-centre-planetarium/",
+    affiliateUrl:"https://www.skiddle.com/search/?query=glasgow+science+centre"
+  }
+];
+
+/* ─────────────────────────────────────────────────────────────────
+   CATEGORY CONFIG
+─────────────────────────────────────────────────────────────────── */
+const CAT = {
+  Music:     { icon:'🎵', pin:'pin-music'     },
+  Comedy:    { icon:'😂', pin:'pin-comedy'    },
+  Arts:      { icon:'🎨', pin:'pin-arts'      },
+  Food:      { icon:'🍺', pin:'pin-food'      },
+  Sport:     { icon:'⚽', pin:'pin-sport'     },
+  Nightlife: { icon:'🎧', pin:'pin-nightlife' },
+  Family:    { icon:'👨‍👩‍👧', pin:'pin-family'   },
+  Film:      { icon:'🎬', pin:'pin-film'      }
+};
+
+/* ─────────────────────────────────────────────────────────────────
+   APP STATE
+─────────────────────────────────────────────────────────────────── */
+let map, clusterGroup;
+let markerMap  = {};
+let state      = { day:'all', cat:'all', price:'all', search:'', quickLink:'' };
+let sheetOpen  = false;
+
+/* ─────────────────────────────────────────────────────────────────
+   MAP INIT
+─────────────────────────────────────────────────────────────────── */
+function initMap() {
+  map = L.map('map', { center:[55.8642,-4.2518], zoom:13, zoomControl:false });
+
+  /* Dark CartoDB tiles — no API key required */
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+    subdomains:'abcd', maxZoom:19
+  }).addTo(map);
+
+  L.control.zoom({ position:'bottomleft' }).addTo(map);
+
+  /* MarkerCluster group — prevents pin overlap at low zoom */
+  clusterGroup = L.markerClusterGroup({
+    showCoverageOnHover: false,
+    maxClusterRadius: 50,
+    iconCreateFunction(cluster) {
+      return L.divIcon({
+        className:'',
+        html:`<div style="width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#fe2c55,#25f4ee);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:#fff;border:2px solid rgba(255,255,255,.2);box-shadow:0 4px 14px rgba(0,0,0,.5)">${cluster.getChildCount()}</div>`,
+        iconSize:[38,38], iconAnchor:[19,19]
+      });
+    }
+  });
+  map.addLayer(clusterGroup);
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   PIN ICON
+─────────────────────────────────────────────────────────────────── */
+function makeIcon(ev) {
+  const cfg  = CAT[ev.category] || { icon:'📍', pin:'pin-music' };
+  const pinCls = ev.isFeatured ? 'pin-featured' : cfg.pin;
+  return L.divIcon({
+    className:'',
+    html:`<div class="pin ${pinCls}"><span class="pin-icon">${ev.isFeatured ? '⭐' : cfg.icon}</span></div>`,
+    iconSize:[36,36], iconAnchor:[18,36], popupAnchor:[0,-42]
+  });
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   POPUP HTML
+   Includes affiliate link with tracking + "Book Tickets" CTA
+─────────────────────────────────────────────────────────────────── */
+function popupHTML(ev) {
+  const cfg  = CAT[ev.category] || { icon:'📍' };
+  const free = ev.price.toLowerCase().includes('free');
+  const pc   = free ? '#4ade80' : '#fe2c55';
+  /* Build affiliate link dynamically using encodeURIComponent on the event name.
+     Skiddle confirmed tracking param is ?sktag= (not &affid=).
+     Free events fall back to the plain event URL — no affiliate link needed. */
+  const isTicketed = !ev.price.toLowerCase().includes('free');
+  let link;
+  if (isTicketed && SKIDDLE_AFF_ID !== 'YOUR_AFF_ID') {
+    link = 'https://www.skiddle.com/search/?query=' +
+           encodeURIComponent(ev.name) +
+           '&sktag=' + SKIDDLE_AFF_ID;
+  } else {
+    link = ev.affiliateUrl || ev.url;
+  }
+  const btnLabel = free ? '📍 View Event Details' : '🎫 Book Tickets Now';
+  const affNote  = free ? '' : '<span class="pop-aff-note">Powered by Skiddle · We earn a small commission</span>';
+  /* Trending label for featured events */
+  const trendBadge = ev.isFeatured
+    ? `<span class="trending-badge">🔥 Trending</span>&nbsp;`
+    : '';
+  return `
+    <div class="pop-body">
+      ${ev.isFeatured ? '<div style="font-size:10px;color:#f5c518;font-weight:700;text-transform:uppercase;letter-spacing:.8px;margin-bottom:4px">⭐ Featured Event</div>' : ''}
+      <div class="pop-cat cat-${ev.category.toLowerCase()}">${cfg.icon} ${ev.category}</div>
+      <div class="pop-name">${trendBadge}${ev.name}</div>
+      <div class="pop-row"><span class="pi">📍</span><span>${ev.venue}</span></div>
+      <div class="pop-row"><span class="pi">🗺️</span><span>${ev.address}</span></div>
+      <div class="pop-row"><span class="pi">📅</span><span>${ev.date}</span></div>
+      <div class="pop-row"><span class="pi">⏰</span><span>${ev.time}</span></div>
+      <span class="pop-price" style="background:${pc}1f;color:${pc}">${ev.price}</span>
+      <a class="pop-aff" href="${link}" target="_blank" rel="noopener">${btnLabel}${affNote}</a>
+      <div class="pop-actions">
+        <button class="pop-action-btn" onclick="shareEvent(${ev.id})">📤 Share</button>
+        <button class="pop-action-btn" onclick="addToCalendar(${ev.id})">📅 Save Date</button>
+      </div>
+    </div>`;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   FILTER
+─────────────────────────────────────────────────────────────────── */
+function filtered() {
+  return EVENTS.filter(ev => {
+    /* Standard filters */
+    if (state.day   !== 'all' && ev.day      !== state.day) return false;
+    if (state.cat   !== 'all' && ev.category !== state.cat) return false;
+    if (state.price === 'free' && !ev.price.toLowerCase().includes('free')) return false;
+    if (state.price === 'paid' &&  ev.price.toLowerCase().includes('free')) return false;
+    if (state.search) {
+      const q = state.search;
+      if (!ev.name.toLowerCase().includes(q) &&
+          !ev.venue.toLowerCase().includes(q) &&
+          !ev.category.toLowerCase().includes(q)) return false;
+    }
+    /* Quick Link overrides */
+    if (state.quickLink === 'oldfirm') {
+      const txt = (ev.name + ev.venue + ev.category).toLowerCase();
+      if (!txt.includes('celtic') && !txt.includes('rangers') &&
+          !txt.includes('old firm') && !txt.includes('football') &&
+          ev.category !== 'Sport') return false;
+    }
+    if (state.quickLink === 'free'      && !ev.price.toLowerCase().includes('free')) return false;
+    if (state.quickLink === 'nightlife' && ev.category !== 'Nightlife') return false;
+    if (state.quickLink === 'featured'  && !ev.isFeatured) return false;
+    return true;
+  });
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   RENDER — rebuilds markers + list on every filter change
+─────────────────────────────────────────────────────────────────── */
+function render() {
+  clusterGroup.clearLayers();
+  markerMap = {};
+
+  const evs = filtered();
+
+  /* Update stats */
+  document.getElementById('count-num').textContent = evs.length;
+  document.getElementById('s-ev').textContent = evs.length;
+  document.getElementById('s-vn').textContent = new Set(evs.map(e=>e.venue)).size;
+  document.getElementById('s-fr').textContent = evs.filter(e=>e.price.toLowerCase().includes('free')).length;
+
+  /* Sort: featured first, then rest */
+  const sorted = [...evs].sort((a,b)=> (b.isFeatured?1:0)-(a.isFeatured?1:0));
+
+  /* Add markers with stagger */
+  sorted.forEach((ev,i) => setTimeout(()=>addMarker(ev), i*55));
+
+  /* Render card list */
+  const html = sorted.length
+    ? sorted.map(cardHTML).join('')
+    : '<div class="empty">No events match your filters.</div>';
+
+  document.getElementById('event-list').innerHTML = html;
+
+  /* Mobile sheet — prepend promo CTA then cards */
+  const promoCTA = `<div style="margin:4px 0 8px;padding:10px 12px;background:rgba(245,197,24,.08);border:1px solid rgba(245,197,24,.25);border-radius:10px;display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="openModal('promote-modal')">
+    <span style="font-size:12px;color:#f5c518;font-weight:700">⭐ Promote Your Event</span>
+    <span style="font-size:11px;color:#777">From £5 →</span>
+  </div>`;
+  document.getElementById('sh-body').innerHTML = promoCTA + html;
+
+  /* Attach click handlers */
+  document.querySelectorAll('.ev-card').forEach(card => {
+    card.addEventListener('click', ()=> focusEvent(+card.dataset.id));
+  });
+}
+
+function addMarker(ev) {
+  const m = L.marker([ev.lat,ev.lng], { icon:makeIcon(ev) });
+  m.bindPopup(popupHTML(ev), { maxWidth:330 });
+  m.on('click', ()=> highlightCard(ev.id));
+  clusterGroup.addLayer(m);
+  markerMap[ev.id] = m;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   CARD HTML
+─────────────────────────────────────────────────────────────────── */
+function cardHTML(ev) {
+  const free = ev.price.toLowerCase().includes('free');
+  const day  = ev.day==='Saturday' ? '🟣 SAT' : '🔵 SUN';
+  const sponsorTag = ev.isFeatured ? `<div class="sponsor-tag">⭐ Featured</div>` : '';
+  return `
+    <div class="ev-card ${ev.isFeatured?'sponsored':''}" data-id="${ev.id}" id="card-${ev.id}">
+      ${sponsorTag}
+      <div class="ev-top">
+        <span class="ev-cat cat-${ev.category.toLowerCase()}">${CAT[ev.category]?.icon||''} ${ev.category}</span>
+        <span class="ev-price ${free?'free':''}">${ev.price}</span>
+      </div>
+      <div class="ev-name">${ev.name}</div>
+      <div class="ev-venue">📍 ${ev.venue}</div>
+      <div class="ev-meta"><span class="day-tag">${day}</span>⏰ ${ev.time}</div>
+    </div>`;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   INTERACTIONS
+─────────────────────────────────────────────────────────────────── */
+function focusEvent(id) {
+  const ev = EVENTS.find(e=>e.id===id);
+  if (!ev || !markerMap[id]) return;
+  /* Unspider cluster then fly */
+  clusterGroup.zoomToShowLayer(markerMap[id], ()=>{
+    map.flyTo([ev.lat,ev.lng], 16, {animate:true, duration:.8});
+    setTimeout(()=> markerMap[id].openPopup(), 850);
+  });
+  highlightCard(id);
+  if (sheetOpen) toggleSheet();
+}
+
+function highlightCard(id) {
+  document.querySelectorAll('.ev-card').forEach(c=>c.classList.remove('active'));
+  document.querySelectorAll(`#card-${id}`).forEach(el=>{
+    el.classList.add('active');
+    el.scrollIntoView({ behavior:'smooth', block:'nearest' });
+  });
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   QUICK LINKS
+   One-tap shortcuts for high-traffic searches.
+   Each key maps to a filter preset in filtered().
+─────────────────────────────────────────────────────────────────── */
+const QL_TOASTS = {
+  oldfirm:   '🏟️ Showing Old Firm & Match Day events',
+  free:      '🆓 Showing free events only',
+  nightlife: '🎧 Showing nightlife events',
+  featured:  '⭐ Showing featured listings only'
+};
+
+function quickLink(key) {
+  const btn = document.getElementById('ql-' + key);
+  const isActive = btn.classList.contains('ql-active');
+
+  /* Deactivate all quick-link pills */
+  document.querySelectorAll('.ql-pill').forEach(b => b.classList.remove('ql-active'));
+
+  if (isActive) {
+    /* Second tap = toggle off, reset to all */
+    state.quickLink = '';
+    toast('🔄 All events restored');
+  } else {
+    btn.classList.add('ql-active');
+    state.quickLink = key;
+    /* Reset standard filters so quick link has full scope */
+    state.day   = 'all';
+    state.cat   = 'all';
+    state.price = 'all';
+    state.search = '';
+    document.getElementById('search-input').value = '';
+    /* Reset standard pill highlights */
+    document.querySelectorAll('.pill[data-t="day"]').forEach(b=>b.classList.remove('ar','ac'));
+    document.querySelectorAll('.pill[data-t="cat"]').forEach(b=>b.classList.remove('ar','ac'));
+    document.querySelectorAll('.pill[data-t="price"]').forEach(b=>b.classList.remove('ar','ac'));
+    document.querySelector('.pill[data-t="day"][data-v="all"]').classList.add('ar');
+    document.querySelector('.pill[data-t="cat"][data-v="all"]').classList.add('ac');
+    document.querySelector('.pill[data-t="price"][data-v="all"]').classList.add('ar');
+    toast(QL_TOASTS[key]);
+  }
+  render();
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   FILTER PILLS
+─────────────────────────────────────────────────────────────────── */
+document.querySelectorAll('.pill').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    const t=btn.dataset.t, v=btn.dataset.v;
+    document.querySelectorAll(`.pill[data-t="${t}"]`).forEach(b=>b.classList.remove('ar','ac'));
+    btn.classList.add(t==='cat'?'ac':'ar');
+    state[t]=v;
+    /* Clear any active quick link when user manually filters */
+    state.quickLink = '';
+    document.querySelectorAll('.ql-pill').forEach(b=>b.classList.remove('ql-active'));
+    render();
+  });
+});
+
+document.getElementById('search-input').addEventListener('input',e=>{
+  state.search=e.target.value.toLowerCase().trim();
+  render();
+});
+
+/* ─────────────────────────────────────────────────────────────────
+   GEOLOCATION
+─────────────────────────────────────────────────────────────────── */
+function locateUser(){
+  if(!navigator.geolocation){ toast('Geolocation not supported'); return; }
+  toast('📍 Finding your location…');
+  navigator.geolocation.getCurrentPosition(
+    pos=>{
+      const{latitude:lat,longitude:lng}=pos.coords;
+      map.flyTo([lat,lng],15,{animate:true,duration:1});
+      L.circleMarker([lat,lng],{radius:10,fillColor:'#25f4ee',fillOpacity:.9,color:'#fff',weight:2})
+        .addTo(map).bindPopup('<b>📍 You are here</b>').openPopup();
+      toast('📍 Location found!');
+    },
+    ()=>toast('Could not get your location')
+  );
+}
+
+function resetView(){
+  map.flyTo([55.8642,-4.2518],13,{animate:true,duration:.8});
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   NEWSLETTER SIGNUP
+   In production: replace with Mailchimp / MailerLite API call
+─────────────────────────────────────────────────────────────────── */
+function subscribeNewsletter(){
+  const email=document.getElementById('nl-email').value.trim();
+  if(!email || !email.includes('@')){ toast('Please enter a valid email'); return; }
+  /* TODO: POST to your Mailchimp/MailerLite endpoint */
+  console.log('Newsletter signup:', email);
+  document.getElementById('nl-success').style.display='block';
+  document.getElementById('nl-email').value='';
+  toast('✅ Subscribed! Check your inbox.');
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   PROMOTE / MODAL
+─────────────────────────────────────────────────────────────────── */
+const PRICES = { standard:'£5', featured:'£15', sponsored:'£49' };
+
+function updatePrice(){
+  const type=document.getElementById('listing-type').value;
+  document.getElementById('listing-price').textContent=PRICES[type];
+}
+
+function handlePromoteSubmit(){
+  if (STRIPE_PAYMENT_LINK === 'YOUR_STRIPE_LINK') {
+    /* Stripe not yet configured — friendly fallback */
+    toast('📧 Thanks! We\'ll be in touch shortly to get your event listed.');
+    closeModal('promote-modal');
+    return;
+  }
+  /* Stripe configured — send user straight to payment page */
+  window.location.href = STRIPE_PAYMENT_LINK;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   SHARE
+─────────────────────────────────────────────────────────────────── */
+const SITE_URL = window.location.href;
+const SITE_TEXT= 'Discover the best events in Glasgow this weekend 🏴󠁧󠁢󠁳󠁣󠁴󠁿🗺️';
+
+function shareToX()       { window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(SITE_TEXT)}&url=${encodeURIComponent(SITE_URL)}`,'_blank'); }
+function shareToWhatsApp(){ window.open(`https://wa.me/?text=${encodeURIComponent(SITE_TEXT+' '+SITE_URL)}`,'_blank'); }
+function shareToFacebook(){ window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(SITE_URL)}`,'_blank'); }
+function shareTikTok()    { copyShareUrl(); toast('Link copied — paste it in your TikTok bio! 🎵'); }
+
+function copyShareUrl(){
+  navigator.clipboard.writeText(SITE_URL).then(()=>toast('🔗 Link copied!'));
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   MODAL HELPERS
+─────────────────────────────────────────────────────────────────── */
+function openModal(id){
+  document.getElementById(id).classList.add('open');
+  document.getElementById('share-url-input').value=SITE_URL;
+}
+function closeModal(id){
+  document.getElementById(id).classList.remove('open');
+}
+/* Close modal on overlay click */
+document.querySelectorAll('.modal-overlay').forEach(o=>{
+  o.addEventListener('click',e=>{ if(e.target===o) o.classList.remove('open'); });
+});
+
+/* ─────────────────────────────────────────────────────────────────
+   MOBILE BOTTOM SHEET
+─────────────────────────────────────────────────────────────────── */
+function toggleSheet(){
+  sheetOpen=!sheetOpen;
+  document.getElementById('bottom-sheet').classList.toggle('open',sheetOpen);
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   TOAST
+─────────────────────────────────────────────────────────────────── */
+function toast(msg){
+  const el=document.getElementById('toast');
+  el.textContent=msg; el.classList.add('show');
+  clearTimeout(el._t);
+  el._t=setTimeout(()=>el.classList.remove('show'),2800);
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   UTM / TIKTOK DETECTION
+   When someone visits via ?utm_source=tiktok (your bio link),
+   show the welcome banner and auto-highlight the event from the video.
+   Usage: https://glasgow-events-map.netlify.app/?utm_source=tiktok&event=oldfirm
+─────────────────────────────────────────────────────────────────── */
+function detectUTM() {
+  const p = new URLSearchParams(window.location.search);
+  const src = p.get('utm_source');
+  const evt = p.get('event');   // optional: auto-filter to a quick link
+
+  if (src === 'tiktok') {
+    /* Show TikTok welcome banner */
+    document.getElementById('tiktok-banner').style.display = 'block';
+    /* Auto-trigger quick link if specified in URL */
+    if (evt && document.getElementById('ql-' + evt)) {
+      setTimeout(() => quickLink(evt), 800);
+    }
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   HOT PICKS — renders top 3 events in the horizontal strip
+   Priority: isFeatured first, then by list order
+─────────────────────────────────────────────────────────────────── */
+const CAT_COLORS = {
+  Music:'#fe2c55', Comedy:'#25f4ee', Arts:'#ffa500',
+  Food:'#4ade80',  Sport:'#a78bfa',  Nightlife:'#f472b6',
+  Family:'#fbbf24', Film:'#93c5fd'
+};
+
+function buildHotPicks() {
+  const top = [...EVENTS]
+    .sort((a,b) => (b.isFeatured?1:0)-(a.isFeatured?1:0))
+    .slice(0, 3);
+
+  document.getElementById('hp-cards').innerHTML = top.map(ev => {
+    const free  = ev.price.toLowerCase().includes('free');
+    const pClr  = free ? '#4ade80' : '#fe2c55';
+    const dot   = CAT_COLORS[ev.category] || '#888';
+    return `
+      <div class="hp-card ${ev.isFeatured?'featured-card':''}" onclick="focusEvent(${ev.id})">
+        <div style="font-size:10px;color:var(--muted)">
+          <span class="hp-cat-dot" style="background:${dot}"></span>${ev.category}
+        </div>
+        <div class="hp-name">${ev.name}</div>
+        <div class="hp-meta">📍 ${ev.venue}</div>
+        <div class="hp-price" style="color:${pClr}">${ev.price}</div>
+      </div>`;
+  }).join('');
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   SHARE EVENT
+   Uses Web Share API on mobile (native share sheet),
+   falls back to copying the affiliate link on desktop.
+─────────────────────────────────────────────────────────────────── */
+function shareEvent(id) {
+  const ev   = EVENTS.find(e => e.id === id);
+  if (!ev) return;
+  const link = `https://glasgow-events-map.netlify.app/?utm_source=share&event=${encodeURIComponent(ev.name)}`;
+  const text = `🎉 ${ev.name} — ${ev.date} @ ${ev.venue}, Glasgow`;
+
+  if (navigator.share) {
+    navigator.share({ title: ev.name, text, url: link })
+      .catch(() => {});
+  } else {
+    navigator.clipboard.writeText(text + '\n' + link)
+      .then(() => toast('🔗 Event link copied!'));
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   ADD TO CALENDAR
+   Generates a .ics file the user can open in Google / Apple / Outlook.
+─────────────────────────────────────────────────────────────────── */
+function addToCalendar(id) {
+  const ev = EVENTS.find(e => e.id === id);
+  if (!ev) return;
+
+  /* Parse date + time into a simple YYYYMMDDTHHMMSS string */
+  const months = {January:'01',February:'02',March:'03',April:'04',May:'05',June:'06',
+                  July:'07',August:'08',September:'09',October:'10',November:'11',December:'12'};
+  const parts  = ev.date.replace(/,/g,'').split(' '); // ["Saturday","28","March","2026"]
+  const day    = parts[1].padStart(2,'0');
+  const month  = months[parts[2]] || '01';
+  const year   = parts[3];
+  const time   = ev.time.split('–')[0].trim().replace(':','') + '00'; // "1900"
+  const dtStart = `${year}${month}${day}T${time}`;
+  const dtEnd   = `${year}${month}${day}T${(parseInt(time)+20000).toString().padStart(8,'0').slice(0,6)}00`; // +2h
+
+  const ics = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0',
+    'BEGIN:VEVENT',
+    `SUMMARY:${ev.name}`,
+    `LOCATION:${ev.venue}, ${ev.address}`,
+    `DTSTART:${dtStart}`,
+    `DTEND:${dtEnd}`,
+    `DESCRIPTION:${ev.price} — Book at glasgow-events-map.netlify.app`,
+    'END:VEVENT', 'END:VCALENDAR'
+  ].join('\r\n');
+
+  const blob = new Blob([ics], { type:'text/calendar' });
+  const a    = document.createElement('a');
+  a.href     = URL.createObjectURL(blob);
+  a.download = ev.name.replace(/[^a-z0-9]/gi,'_') + '.ics';
+  a.click();
+  toast('📅 Event saved to your calendar!');
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   BOOT
+─────────────────────────────────────────────────────────────────── */
+window.addEventListener('load',()=>{
+  initMap();
+  render();
+  buildHotPicks();
+  detectUTM();
+  setTimeout(()=>{
+    const el=document.getElementById('loading');
+    el.style.opacity='0';
+    setTimeout(()=>el.style.display='none',600);
+    toast('🎉 20 events loaded — enjoy your weekend!');
+  },2300);
+});
+</script>
+</body>
+</html>
