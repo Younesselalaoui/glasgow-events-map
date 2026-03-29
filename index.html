@@ -165,6 +165,10 @@
     .cat-film      { background:rgba(100,149,237,.18); color:#93c5fd; }
 
     .empty { padding:30px 20px; text-align:center; color:var(--muted); font-size:13px; }
+    .empty-reset { margin-top:10px; padding:7px 18px; background:var(--s3); border:1px solid var(--border); border-radius:8px; color:var(--text); font-size:12px; cursor:pointer; font-family:inherit; transition:border-color .15s; }
+    .empty-reset:hover { border-color:var(--cyan); }
+    .search-clear { position:absolute; right:10px; top:50%; transform:translateY(-50%); background:none; border:none; color:var(--muted); font-size:15px; cursor:pointer; display:none; line-height:1; padding:0 2px; }
+    .search-clear:hover { color:var(--text); }
 
     /* ════════════════════════════════════════════════
        SIDEBAR – LOCAL PARTNERS (ad slot / revenue)
@@ -526,6 +530,7 @@
       <div class="search-wrap">
         <span class="s-icon">🔍</span>
         <input type="text" id="search-input" placeholder="Search events, venues, categories…" autocomplete="off">
+        <button class="search-clear" id="search-clear" onclick="clearSearch()" title="Clear search">×</button>
       </div>
     </div>
 
@@ -943,9 +948,10 @@ const CAT = {
    APP STATE
 ─────────────────────────────────────────────────────────────────── */
 let map, clusterGroup;
-let markerMap  = {};
-let state      = { day:'all', cat:'all', price:'all', search:'', quickLink:'' };
-let sheetOpen  = false;
+let markerMap    = {};
+let markerTimers = [];
+let state        = { day:'all', cat:'all', price:'all', search:'', quickLink:'' };
+let sheetOpen    = false;
 
 /* ─────────────────────────────────────────────────────────────────
    MAP INIT
@@ -1081,13 +1087,19 @@ function render() {
   /* Sort: featured first, then rest */
   const sorted = [...evs].sort((a,b)=> (b.isFeatured?1:0)-(a.isFeatured?1:0));
 
+  /* Cancel any pending stagger timers from previous render */
+  markerTimers.forEach(t => clearTimeout(t));
+  markerTimers = [];
+
   /* Add markers with stagger */
-  sorted.forEach((ev,i) => setTimeout(()=>addMarker(ev), i*55));
+  sorted.forEach((ev,i) => {
+    markerTimers.push(setTimeout(()=>addMarker(ev), i*55));
+  });
 
   /* Render card list */
   const html = sorted.length
     ? sorted.map(cardHTML).join('')
-    : '<div class="empty">No events match your filters.</div>';
+    : '<div class="empty">No events match your filters.<br><button class="empty-reset" onclick="resetFilters()">Show all events</button></div>';
 
   document.getElementById('event-list').innerHTML = html;
 
@@ -1217,8 +1229,30 @@ document.querySelectorAll('.pill').forEach(btn=>{
 
 document.getElementById('search-input').addEventListener('input',e=>{
   state.search=e.target.value.toLowerCase().trim();
+  document.getElementById('search-clear').style.display = state.search ? 'block' : 'none';
   render();
 });
+
+function clearSearch(){
+  document.getElementById('search-input').value='';
+  document.getElementById('search-clear').style.display='none';
+  state.search='';
+  render();
+}
+
+function resetFilters(){
+  state = { day:'all', cat:'all', price:'all', search:'', quickLink:'' };
+  document.getElementById('search-input').value='';
+  document.getElementById('search-clear').style.display='none';
+  document.querySelectorAll('.pill[data-t="day"]').forEach(b=>b.classList.remove('ar','ac'));
+  document.querySelectorAll('.pill[data-t="cat"]').forEach(b=>b.classList.remove('ar','ac'));
+  document.querySelectorAll('.pill[data-t="price"]').forEach(b=>b.classList.remove('ar','ac'));
+  document.querySelector('.pill[data-t="day"][data-v="all"]').classList.add('ar');
+  document.querySelector('.pill[data-t="cat"][data-v="all"]').classList.add('ac');
+  document.querySelector('.pill[data-t="price"][data-v="all"]').classList.add('ar');
+  document.querySelectorAll('.ql-pill').forEach(b=>b.classList.remove('ql-active'));
+  render();
+}
 
 /* ─────────────────────────────────────────────────────────────────
    GEOLOCATION
@@ -1405,16 +1439,19 @@ function addToCalendar(id) {
   const ev = EVENTS.find(e => e.id === id);
   if (!ev) return;
 
-  /* Parse date + time into a simple YYYYMMDDTHHMMSS string */
+  /* Parse date + time into YYYYMMDDTHHMMSS strings */
   const months = {January:'01',February:'02',March:'03',April:'04',May:'05',June:'06',
                   July:'07',August:'08',September:'09',October:'10',November:'11',December:'12'};
   const parts  = ev.date.replace(/,/g,'').split(' '); // ["Saturday","28","March","2026"]
   const day    = parts[1].padStart(2,'0');
   const month  = months[parts[2]] || '01';
   const year   = parts[3];
-  const time   = ev.time.split('–')[0].trim().replace(':','') + '00'; // "1900"
-  const dtStart = `${year}${month}${day}T${time}`;
-  const dtEnd   = `${year}${month}${day}T${(parseInt(time)+20000).toString().padStart(8,'0').slice(0,6)}00`; // +2h
+  const timeParts = ev.time.split('–')[0].trim().split(':');
+  const startH = parseInt(timeParts[0]) || 0;
+  const startM = parseInt(timeParts[1]) || 0;
+  const endH   = (startH + 2) % 24;
+  const dtStart = `${year}${month}${day}T${startH.toString().padStart(2,'0')}${startM.toString().padStart(2,'0')}00`;
+  const dtEnd   = `${year}${month}${day}T${endH.toString().padStart(2,'0')}${startM.toString().padStart(2,'0')}00`;
 
   const ics = [
     'BEGIN:VCALENDAR', 'VERSION:2.0',
